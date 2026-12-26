@@ -363,6 +363,7 @@ function makePlayer() {
   window.onYouTubeIframeAPIReady = () => {
     const web = /^https?:/.test(location.protocol);
     player = new YT.Player('player', {
+      host: 'https://www.youtube-nocookie.com',   // YouTube's privacy-enhanced mode
       width: '100%', height: '100%',
       playerVars: { playsinline: 1, rel: 0, ...(web && { origin: location.origin }) },
       events: {
