@@ -350,7 +350,8 @@ function play(v, { cue = false, back = false } = {}) {
   if (playerReady) go(); else makePlayer();
   draw();
 }
-function go() { if (wanted) { player[wanted.cue ? 'cueVideoById' : 'loadVideoById']({ videoId: wanted.id, startSeconds: wanted.at }); wanted = null; } }
+let playOnCue = false;
+function go() { if (wanted) { playOnCue = !wanted.cue; player.cueVideoById({ videoId: wanted.id, startSeconds: wanted.at }); wanted = null; } }
 function next() {
   if (current) markPlayed(current.id);
   let v = upNext();
@@ -362,13 +363,17 @@ function makePlayer() {
   if (making) return; making = true;
   window.onYouTubeIframeAPIReady = () => {
     const web = /^https?:/.test(location.protocol);
+    const first = wanted; wanted = null;
     player = new YT.Player('player', {
-      host: 'https://www.youtube-nocookie.com',   // YouTube's privacy-enhanced mode
+      videoId: first.id,
       width: '100%', height: '100%',
-      playerVars: { playsinline: 1, rel: 0, ...(web && { origin: location.origin }) },
+      playerVars: { autoplay: first.cue ? 0 : 1, controls: 1, start: first.at, playsinline: 1, rel: 0, ...(web && { origin: location.origin }) },
       events: {
         onReady() { playerReady = true; go(); },
-        onStateChange(e) { if (e.data === 0) next(); },
+        onStateChange(e) {
+          if (e.data === 0) next();
+          if (e.data === 5 && playOnCue) { playOnCue = false; player.playVideo(); }
+        },
         onError(e) {
           if (e.data === 153) return say('YouTube won’t play videos in a page opened as a file. Put this page on a web address and open it there.');
           const bad = current; say('That video can’t be played here, so it’s being skipped.');
