@@ -35,10 +35,18 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:20px;padding:0 1
 #now{font-size:22px;line-height:1.2;margin:14px 0 2px;overflow-wrap:anywhere}
 .dim{color:var(--dim);font-size:14px}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-#sources{list-style:none;padding:0;margin:16px 0 0;display:flex;gap:8px;flex-wrap:wrap}
-#sources li{display:flex;align-items:center;gap:6px;background:var(--panel);border-radius:8px;padding-left:12px;max-width:100%}
-#sources span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#sources button{border:0;background:none;padding:0;width:44px;flex:none;font-size:20px}
+.chips{list-style:none;padding:0;margin:16px 0 0;display:flex;gap:8px;flex-wrap:wrap}
+.chips li{display:flex;align-items:center;gap:6px;background:var(--panel);border-radius:8px;padding-left:12px;max-width:100%}
+.chips span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chips button{border:0;background:none;padding:0;width:44px;flex:none;font-size:20px}
+details{margin-top:18px;border:1px solid var(--line);border-radius:8px;padding:0 14px}
+details[open]{padding-bottom:14px}
+summary{cursor:pointer;min-height:48px;padding:12px 0;font-weight:600}summary span{font-weight:400;margin-left:8px}
+details p{margin:0 0 12px}#ffrm{display:flex;gap:8px}.since{align-items:center}
+#follows{max-height:240px;overflow-y:auto}
+h3{font-size:17px;margin:20px 0 4px}
+#suglist{list-style:none;margin:0;padding:0}
+#suglist li{display:flex;gap:10px;align-items:center;padding:4px 0}#suglist div{flex:1;overflow-wrap:anywhere}
 #side{display:flex;flex-direction:column;gap:10px}
 .sort{display:flex;gap:8px}.sort select{flex:1}
 #queue{list-style:none;margin:0;padding:0}
@@ -84,7 +92,24 @@ dialog h2{margin:0 0 8px;font-size:22px}dialog ol{padding-left:20px}dialog li{ma
         <button id="next" class="hot">Next video</button>
         <button id="loop" aria-pressed="false">Repeat queue</button>
       </div>
-      <ul id="sources" aria-label="Added playlists and channels"></ul>
+      <ul id="sources" class="chips" aria-label="Added playlists and channels"></ul>
+      <details id="fol">
+        <summary>New videos from channels<span id="fcount" class="dim"></span></summary>
+        <p class="dim">Follow a channel and only its new videos join your queue, not its whole back catalog. Shorts are left out.</p>
+        <form id="ffrm">
+          <input id="fin" aria-label="Channel to follow" placeholder="@channel" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button class="hot">Follow</button>
+        </form>
+        <label class="row since"><span>Start with videos from</span>
+          <select id="since"><option value="0">now on</option><option value="7" selected>the past week</option><option value="30">the past month</option><option value="90">the past 3 months</option></select></label>
+        <ul id="follows" class="chips" aria-label="Followed channels"></ul>
+        <div class="row"><button id="fcheck" hidden>Check for new videos</button></div>
+        <div id="sug" hidden>
+          <h3>Channels in your queue</h3>
+          <ul id="suglist"></ul>
+          <div class="row"><button id="sugmore">Show more</button><button id="sugall"></button></div>
+        </div>
+      </details>
     </div>
   </div>
   <section id="side" aria-label="Queue">
@@ -119,7 +144,7 @@ dialog h2{margin:0 0 8px;font-size:22px}dialog ol{padding-left:20px}dialog li{ma
 </dialog>
 <dialog id="bdlg">
   <h2>Back up your progress</h2>
-  <p>This code holds your channels, playlists, watched videos, sorting and where you stopped. Your API key is not in it.</p>
+  <p>This code holds your channels, playlists, followed channels, watched videos, sorting and where you stopped. Your API key is not in it.</p>
   <textarea id="code" rows="3" readonly aria-label="Your backup code"></textarea>
   <div class="row"><button id="copy" class="hot">Copy code</button><button id="save">Save as file</button></div>
   <h2 style="margin-top:26px">Restore on this device</h2>
@@ -136,6 +161,8 @@ const store = {
   set(k, v) { try { localStorage.setItem('ns_' + k, JSON.stringify(v)); } catch {} }
 };
 let apiKey = store.get('key', ''), sort = store.get('sort', 'views'), flip = store.get('flip', false), loop = store.get('loop', false);
+let follows = [];                    // {id, type:'follow', cid, title, since, state}
+let restored = false, pendingFollow = null, lastCheck = 0, sugShown = 6, sugArmed = false;
 let sources = [];                    // {id, type, title, state}
 const videos = new Map();            // id -> video
 const played = new Set(store.get('played', []));
@@ -211,11 +238,12 @@ async function resolve(p) {
 /* ---------- loading videos ---------- */
 const secs = d => { const m = /P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d || '') || []; return (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0); };
 
-async function pull(src, playlistId) {
+async function pull(src, playlistId, since = 0) {
   const out = []; let pageToken = '';
   do {
     const pg = await api('playlistItems', { part: 'contentDetails', maxResults: 50, playlistId, ...(pageToken && { pageToken }) });
-    const ids = [...new Set((pg.items || []).map(i => i.contentDetails.videoId))];
+    const when = i => Date.parse(i.contentDetails.videoPublishedAt) || 0;
+    const ids = [...new Set((pg.items || []).filter(i => !since || when(i) >= since).map(i => i.contentDetails.videoId))];
     if (ids.length) {
       const r = await api('videos', { part: 'snippet,contentDetails,statistics,status', id: ids.join(','), maxResults: 50,
         fields: 'items(id,snippet(title,channelId,channelTitle,publishedAt,liveBroadcastContent),contentDetails/duration,statistics(viewCount,likeCount),status/embeddable)' });
@@ -227,8 +255,9 @@ async function pull(src, playlistId) {
       }
     }
     if (src.dead) return [];
-    src.state = out.length + ' loaded…'; drawSources();
+    if (!since) { src.state = out.length + ' loaded…'; drawSources(); }
     pageToken = pg.nextPageToken || '';
+    if (since && !(pg.items || []).slice(-5).some(i => when(i) >= since)) break;   // newest first, so the rest is older
   } while (pageToken);
   return out;
 }
@@ -256,6 +285,78 @@ async function dropShorts(src, list) {
   return list.filter(keep);
 }
 
+function merge(src, list) {
+  let fresh = 0;
+  for (const v of list) {
+    const have = videos.get(v.id);
+    if (have) have.src.add(src.id); else { videos.set(v.id, Object.assign(v, { src: new Set([src.id]) })); fresh++; }
+  }
+  return fresh;
+}
+
+/* ---------- followed channels: only videos released since `since` ---------- */
+async function loadFollow(f) {
+  f.state = 'checking…'; drawFollows();
+  let list;
+  try { list = await pull(f, 'UULF' + f.cid.slice(2), f.since); }
+  catch (e) {
+    if (e.status !== 404) { f.state = 'couldn’t check'; drawFollows(); throw e; }
+    try { list = await dropShorts(f, await pull(f, 'UU' + f.cid.slice(2), f.since)); }
+    catch (e2) { if (e2.status !== 404) { f.state = 'couldn’t check'; drawFollows(); throw e2; } list = []; }
+  }
+  if (f.dead) return 0;
+  const fresh = merge(f, list);
+  f.state = list.length ? list.length + ' new' : 'none yet';
+  return fresh;
+}
+async function checkFollows(which = follows) {
+  const todo = [...which]; let fresh = 0, err = '';
+  if (which === follows) lastCheck = Date.now();
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (todo.length) { const f = todo.shift(); if (f.dead) continue; try { fresh += await loadFollow(f); } catch (e) { err = e.message; if (/quota/.test(err)) todo.length = 0; } }
+  }));
+  resort();
+  return { fresh, err };
+}
+function saveFollows() { store.set('follows', follows.map(({ id, type, cid, title, since }) => ({ id, type, cid, title, since }))); }
+function newFollow(cid, title) { return { id: 'f' + cid, type: 'follow', cid, title, since: Date.now() - $('since').value * 864e5 }; }
+async function startFollowing(list) {
+  follows.push(...list); saveFollows();
+  const { fresh, err } = await checkFollows(list);
+  if (!current) { const v = upNext(); if (v) play(v, { cue: true }); }
+  return err || (fresh ? `Added ${fresh} new ${fresh === 1 ? 'video' : 'videos'} to your queue.` : '');
+}
+async function follow(raw) {
+  const items = split(raw);
+  if (!items.length) return;
+  if (!apiKey) { pendingFollow = raw; openKey(); return; }
+  $('fin').value = ''; say('');
+  const got = [], bad = [];
+  for (const it of items) {
+    try {
+      const p = parse(it);
+      if (p.type === 'playlist') throw Error('That’s a playlist. Add it in the box at the top instead.');
+      const c = await resolve(p);
+      if ([...follows, ...got].some(f => f.cid === c.id)) throw Error('You already follow ' + c.title + '.');
+      got.push(newFollow(c.id, c.title));
+    } catch (e) { bad.push(items.length > 1 ? it + ': ' + e.message : e.message); }
+  }
+  const note = got.length ? await startFollowing(got) : '';
+  say([got.length ? 'Following ' + got.map(f => f.title).join(', ') + '. ' + note : '', ...bad].filter(Boolean).join('\n'));
+}
+function unfollow(f) {
+  f.dead = true; follows = follows.filter(x => x !== f);
+  for (const [id, v] of videos) { v.src.delete(f.id); if (!v.src.size) videos.delete(id); }
+  saveFollows(); resort();
+}
+function suggestions() {
+  const n = new Map();
+  for (const v of videos.values()) { const c = n.get(v.chId) || { cid: v.chId, title: v.ch, n: 0 }; c.n++; n.set(v.chId, c); }
+  for (const f of follows) n.delete(f.cid);
+  for (const s of sources) if (s.type === 'channel') n.delete(s.id);      // whole channel is already in the queue
+  return [...n.values()].filter(c => /^UC/.test(c.cid)).sort((a, b) => b.n - a.n);
+}
+
 async function load(src) {
   src.state = 'loading…'; drawSources();
   let list;
@@ -264,10 +365,7 @@ async function load(src) {
     catch (e) { if (e.status !== 404) throw e; list = await dropShorts(src, await pull(src, 'UU' + src.id.slice(2))); }
   } else list = await dropShorts(src, await pull(src, src.id));
   if (src.dead) return;
-  for (const v of list) {
-    const have = videos.get(v.id);
-    if (have) have.src.add(src.id); else videos.set(v.id, Object.assign(v, { src: new Set([src.id]) }));
-  }
+  merge(src, list);
   src.state = list.length.toLocaleString() + (list.length === 1 ? ' video' : ' videos');
   anchor = null; resort();
 }
@@ -392,8 +490,31 @@ const short = n => n < 0 ? 'hidden' : Intl.NumberFormat('en', { notation: 'compa
 const clock = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
 const day = t => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 const stats = v => `${short(v.views)} views · ${short(v.likes)} likes · ${day(v.date)}`;
+const isNew = v => Date.now() - v.date < 14 * 864e5 && follows.some(f => v.src.has(f.id));
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
+function drawFollows() {
+  $('fcount').textContent = follows.length ? follows.length + ' followed' : '';
+  $('fcheck').hidden = !follows.length;
+  $('follows').replaceChildren(...follows.map(f => {
+    const li = el('li'), t = el('span', '', f.title), b = el('button', '', '×');
+    t.title = f.title; b.setAttribute('aria-label', 'Stop following ' + f.title); b.onclick = () => unfollow(f);
+    li.append(t, el('span', 'dim', f.state || ''), b); return li;
+  }));
+}
+function drawSuggestions() {
+  const all = suggestions();
+  $('sug').hidden = !all.length; sugArmed = false;
+  $('suglist').replaceChildren(...all.slice(0, sugShown).map(c => {
+    const li = el('li'), d = el('div', '', c.title), b = el('button', '', 'Follow');
+    d.append(el('div', 'dim', c.n + (c.n === 1 ? ' video' : ' videos') + ' in your queue'));
+    b.setAttribute('aria-label', 'Follow ' + c.title);
+    b.onclick = async () => { b.disabled = true; const note = await startFollowing([newFollow(c.cid, c.title)]); say('Following ' + c.title + '. ' + note); };
+    li.append(d, b); return li;
+  }));
+  $('sugmore').hidden = all.length <= sugShown;
+  $('sugall').textContent = 'Follow all ' + all.length; $('sugall').hidden = all.length < 2;
+}
 function drawSources() {
   $('sources').replaceChildren(...sources.map(s => {
     const li = el('li'), t = el('span', '', s.title), b = el('button', '', '×');
@@ -402,7 +523,7 @@ function drawSources() {
   }));
 }
 function draw() {
-  drawSources();
+  drawSources(); drawFollows(); drawSuggestions();
   $('now').textContent = current?.title || ''; $('meta').textContent = current ? current.ch + ' · ' + stats(current) : '';
   $('sort').value = sort;
   $('dir').textContent = sort === 'random' ? 'Shuffle again' : sort === 'date' ? (flip ? 'Oldest first' : 'Newest first') : (flip ? 'Lowest first' : 'Highest first');
@@ -417,7 +538,7 @@ function draw() {
     const li = el('li', (v.id === current?.id ? 'on ' : '') + (played.has(v.id) ? 'done' : '')), b = el('button');
     const th = el('div', 'th'), img = el('img'); img.loading = 'lazy'; img.alt = ''; img.src = `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`;
     th.append(img, el('i', '', clock(v.len)));
-    const tx = el('div'), state = v.id === current?.id ? 'Now playing · ' : v === up ? 'Up next · ' : played.has(v.id) ? 'Watched · ' : pos[v.id] ? `Stopped at ${clock(pos[v.id])} · ` : '';
+    const tx = el('div'), state = v.id === current?.id ? 'Now playing · ' : v === up ? 'Up next · ' : played.has(v.id) ? 'Watched · ' : pos[v.id] ? `Stopped at ${clock(pos[v.id])} · ` : isNew(v) ? 'New · ' : '';
     tx.append(el('div', 't', v.title), el('div', 'dim', state + v.ch), el('div', 'dim', stats(v)));
     b.append(th, tx); b.onclick = () => { play(v); if (innerWidth <= 900) $('screen').scrollIntoView(); };
     li.append(b); return li;
@@ -430,11 +551,13 @@ function draw() {
 function openKey() { $('keyin').value = apiKey; $('dlg').showModal(); }
 $('key').onclick = openKey;
 $('keyx').onclick = () => $('dlg').close();
-$('dlg').addEventListener('close', () => { pendingInput = null; });
-$('keyform').onsubmit = e => {
+$('dlg').addEventListener('close', () => { pendingInput = pendingFollow = null; });
+$('keyform').onsubmit = async e => {
   e.preventDefault(); apiKey = $('keyin').value.trim(); store.set('key', apiKey);
-  const p = pendingInput; $('dlg').close(); say('');
-  if (apiKey && p) add(p); else if (apiKey && !sources.length) restore();
+  const p = pendingInput, q = pendingFollow; $('dlg').close(); say('');
+  if (!apiKey) return;
+  if (!restored) await restore();       // load the saved queue first, so adding can't overwrite it
+  if (p) add(p); if (q) follow(q);
 };
 $('add').onsubmit = e => { e.preventDefault(); add($('link').value); };
 $('link').oninput = grow;
@@ -443,6 +566,24 @@ $('sort').onchange = e => { sort = e.target.value; flip = false; store.set('sort
 $('dir').onclick = () => { if (sort === 'random') shuffle(); else { flip = !flip; store.set('flip', flip); } reorder(); };
 function shuffle() { for (const v of videos.values()) v.rnd = Math.random(); }
 function reorder() { anchor = null; shown = 100; resort(); $('list').scrollTop = 0; }
+$('ffrm').onsubmit = e => { e.preventDefault(); follow($('fin').value); };
+$('fcheck').onclick = async () => {
+  $('fcheck').disabled = true; const { fresh, err } = await checkFollows(); $('fcheck').disabled = false;
+  say(err || (fresh ? `Added ${fresh} new ${fresh === 1 ? 'video' : 'videos'} to your queue.` : 'No new videos since the last check.'));
+};
+$('sugmore').onclick = () => { sugShown += 20; drawSuggestions(); };
+$('sugall').onclick = async () => {
+  const all = suggestions();
+  if (!sugArmed) { sugArmed = true; $('sugall').textContent = `Tap again to follow all ${all.length}`; return; }
+  $('sugall').disabled = true; const note = await startFollowing(all.map(c => newFollow(c.cid, c.title))); $('sugall').disabled = false;
+  say(`Following ${all.length} channels. ` + note);
+};
+/* while the page is open, look for new videos about once an hour */
+setInterval(async () => {
+  if (!apiKey || !restored || !follows.length || Date.now() - lastCheck < 3600e3) return;
+  const { fresh } = await checkFollows();
+  if (fresh) say(`Added ${fresh} new ${fresh === 1 ? 'video' : 'videos'} to your queue.`);
+}, 60e3);
 $('find').oninput = () => { shown = 100; draw(); };
 $('more').onclick = () => { shown += 200; draw(); };
 $('next').onclick = next;
@@ -455,7 +596,7 @@ const ID = /^[\w-]{11}$/;
 function makeCode() {
   savePos();
   const list = sources.length ? sources : store.get('sources', []);
-  const data = { sources: list.map(({ id, type, title }) => ({ id, type, title })), sort, flip, loop, current: store.get('current', ''), pos };
+  const data = { sources: list.map(({ id, type, title }) => ({ id, type, title })), follows: (restored ? follows : store.get('follows', [])).map(({ cid, title, since }) => ({ cid, title, since })), sort, flip, loop, current: store.get('current', ''), pos };
   let bin = ''; for (const b of new TextEncoder().encode(JSON.stringify(data))) bin += String.fromCharCode(b);
   return 'NS1.' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '') + '.' + [...played].filter(i => ID.test(i)).join('');
 }
@@ -470,12 +611,18 @@ function useCode(text) {
   } catch { $('bmsg').textContent = 'That code isn’t complete. Copy the whole thing and try again.'; return; }
   const all = sources.length ? sources.map(({ id, type, title }) => ({ id, type, title })) : store.get('sources', []);
   for (const s of d.sources) if (/^[\w-]{10,80}$/.test(s?.id) && /^(channel|playlist)$/.test(s.type) && !all.some(x => x.id === s.id)) all.push({ id: s.id, type: s.type, title: String(s.title) });
+  const fol = restored ? follows.map(({ id, type, cid, title, since }) => ({ id, type, cid, title, since })) : store.get('follows', []);
+  for (const f of Array.isArray(d.follows) ? d.follows : []) {
+    if (!/^UC[\w-]{22}$/.test(f?.cid) || !(f.since > 0)) continue;
+    const have = fol.find(x => x.cid === f.cid);
+    if (have) have.since = Math.min(have.since, f.since); else fol.push({ id: 'f' + f.cid, type: 'follow', cid: f.cid, title: String(f.title), since: f.since });
+  }
   for (const i of ids) played.add(i);
   for (const [i, t] of Object.entries(d.pos || {})) if (ID.test(i) && t > 0) pos[i] = Math.floor(t);
   leaving = true;
   try {
     const put = (k, v) => localStorage.setItem('ns_' + k, JSON.stringify(v));
-    put('sources', all); put('played', [...played]); put('pos', pos);
+    put('sources', all); put('follows', fol); put('played', [...played]); put('pos', pos);
     put('sort', ['views', 'likes', 'date', 'random'].includes(d.sort) ? d.sort : 'views'); put('flip', !!d.flip); put('loop', !!d.loop);
     if (ID.test(d.current)) put('current', d.current);
   } catch { leaving = false; $('bmsg').textContent = 'This browser won’t let the page save anything. Turn off private browsing and try again.'; return; }
@@ -497,18 +644,22 @@ $('file').onchange = async e => { const f = e.target.files[0]; e.target.value = 
 
 /* ---------- bring back last time's queue with fresh numbers ---------- */
 async function restore() {
-  const saved = store.get('sources', []);
-  if (!saved.length) return;
+  const saved = store.get('sources', []), savedF = store.get('follows', []);
+  if (!saved.length && !savedF.length) { restored = !!apiKey; return; }
   if (!apiKey) { say('Your queue is saved here. Tap API key and add your key to load it.'); return; }
-  sources = saved.map(s => ({ ...s })); drawSources();
+  restored = true;
+  sources = saved.map(s => ({ ...s })); follows = savedF.map(f => ({ ...f })); drawSources(); drawFollows();
+  const checking = checkFollows();
   for (const s of [...sources]) {
     if (s.dead) continue;
     try { await load(s); } catch (e) { s.state = 'couldn’t load'; drawSources(); say(e.message); }
   }
+  const { err } = await checking; if (err) say(err);
   if (current) return;
   const v = videos.get(store.get('current', '')) || upNext();
   if (v) { play(v, { cue: true }); if (played.has(v.id)) anchor = null; }
 }
+$('fol').open = !store.get('follows', []).length;
 draw();
 if (!/^https?:/.test(location.protocol)) say('This page is open as a file, and YouTube blocks playback there. Put it on a web address and open it from that link.');
 restore();
