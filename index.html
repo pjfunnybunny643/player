@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>No Shorts player</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#24101a;--panel:#361a28;--line:#5a3142;--ink:#fdf0f1;--dim:#d3adb8;--hot:#ff6a45;--onhot:#24101a}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Familjen Grotesk",system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button,select{min-height:44px;border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:0 14px;cursor:pointer}
+button:hover,select:hover{border-color:var(--dim)}
+input,textarea{min-height:44px;font-size:16px;width:100%;border:1px solid var(--line);background:#190a12;border-radius:8px;padding:0 12px}
+textarea{display:block;padding:10px 12px;resize:none;max-height:160px}
+input::placeholder,textarea::placeholder{color:#b58c98}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.hot{background:var(--hot);border-color:var(--hot);color:var(--onhot);font-weight:700}
+[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:disabled{opacity:.5;cursor:default}
+a{color:var(--hot)}
+header{display:flex;gap:12px;align-items:center;padding:12px 16px;flex-wrap:wrap}
+h1{font-size:24px;line-height:1.05;margin:0;letter-spacing:-.02em}
+#add{display:flex;gap:8px;flex:1 1 320px}
+#tools{margin-left:auto;display:flex;gap:8px}
+#msg{white-space:pre-line;overflow-wrap:anywhere;margin:0 16px 12px;padding:10px 14px;border-radius:8px;background:var(--ink);color:var(--bg)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:20px;padding:0 16px 16px;align-items:start}
+#screen{aspect-ratio:16/9;background:#000;position:relative;overflow:hidden;border-radius:6px}
+#screen iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+#empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:20px;color:var(--dim)}
+#empty b{display:block;color:var(--ink);font-size:22px}
+#now{font-size:22px;line-height:1.2;margin:14px 0 2px;overflow-wrap:anywhere}
+.dim{color:var(--dim);font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+#sources{list-style:none;padding:0;margin:16px 0 0;display:flex;gap:8px;flex-wrap:wrap}
+#sources li{display:flex;align-items:center;gap:6px;background:var(--panel);border-radius:8px;padding-left:12px;max-width:100%}
+#sources span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sources button{border:0;background:none;padding:0;width:44px;flex:none;font-size:20px}
+#side{display:flex;flex-direction:column;gap:10px}
+.sort{display:flex;gap:8px}.sort select{flex:1}
+#queue{list-style:none;margin:0;padding:0}
+#queue button{display:grid;grid-template-columns:128px minmax(0,1fr);gap:12px;width:100%;text-align:left;border:0;background:none;padding:7px;align-items:start}
+#queue button:hover{background:var(--panel)}
+#queue .on button{background:var(--ink);color:var(--bg)}
+#queue .on .dim{color:#6d3f50}
+#queue .done:not(.on){opacity:.55}
+.th{position:relative;aspect-ratio:16/9;background:#000;border-radius:4px;overflow:hidden}
+.th img{width:100%;height:100%;object-fit:cover;display:block}
+.th i{position:absolute;right:4px;bottom:4px;background:#000c;color:#fff;font:600 13px/1 system-ui;padding:3px 5px;border-radius:3px}
+.t{font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+dialog{border:0;border-radius:12px;background:var(--panel);color:var(--ink);max-width:480px;width:calc(100% - 32px);padding:22px}
+dialog::backdrop{background:#0009}
+dialog h2{margin:0 0 8px;font-size:22px}dialog ol{padding-left:20px}dialog li{margin:6px 0}
+@media(min-width:901px){#list{max-height:calc(100vh - 230px);min-height:320px;overflow-y:auto}}
+@media(max-width:900px){
+ main{display:block;padding:0}#screen{border-radius:0}
+ #stage{display:contents}#screen{position:sticky;top:0;z-index:2}
+ #info,#side{padding:0 16px}#side{padding-top:18px;padding-bottom:24px}
+ #tools{order:0}#add{order:1;flex-basis:100%}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>No Shorts</h1>
+  <form id="add">
+    <textarea id="link" rows="1" aria-label="Playlists or channels, one or many" placeholder="Paste links or @handles" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+    <button class="hot">Add</button>
+  </form>
+  <div id="tools"><button id="bak" type="button">Backup</button><button id="key" type="button">API key</button></div>
+</header>
+<div id="msg" role="status" hidden></div>
+<main>
+  <div id="stage">
+    <div id="screen"><div id="player"></div><div id="empty"><div><b>Nothing queued yet</b>Add a playlist or channel to start.</div></div></div>
+    <div id="info">
+      <h2 id="now"></h2>
+      <div id="meta" class="dim"></div>
+      <div class="row">
+        <button id="prev">Previous</button>
+        <button id="next" class="hot">Next video</button>
+        <button id="loop" aria-pressed="false">Repeat queue</button>
+      </div>
+      <ul id="sources" aria-label="Added playlists and channels"></ul>
+    </div>
+  </div>
+  <section id="side" aria-label="Queue">
+    <div class="sort">
+      <select id="sort" aria-label="Sort by">
+        <option value="views">Most views</option>
+        <option value="likes">Most likes</option>
+        <option value="date">Release date</option>
+        <option value="random">Random</option>
+      </select>
+      <button id="dir"></button>
+    </div>
+    <input id="find" type="search" aria-label="Search the queue" placeholder="Search the queue">
+    <div class="dim"><span id="count"></span></div>
+    <div id="list"><ul id="queue"></ul><button id="more" hidden>Show more</button></div>
+    <button id="unwatch" hidden>Clear watched marks</button>
+  </section>
+</main>
+<dialog id="dlg">
+  <h2>Add your YouTube API key</h2>
+  <p>YouTube needs a free key to give out view counts, likes and dates.</p>
+  <ol>
+    <li>Open <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">YouTube Data API v3</a>, make a project if asked, and press Enable.</li>
+    <li>Go to <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credentials</a>, then Create credentials, API key.</li>
+    <li>Restrict the key to YouTube Data API v3, then paste it below.</li>
+  </ol>
+  <form id="keyform">
+    <input id="keyin" type="password" aria-label="API key" placeholder="Paste key" autocomplete="off">
+    <p class="dim">Saved only in this browser and sent only to Google.</p>
+    <div class="row"><button class="hot">Save key</button><button type="button" id="keyx">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="bdlg">
+  <h2>Back up your progress</h2>
+  <p>This code holds your channels, playlists, watched videos, sorting and where you stopped. Your API key is not in it.</p>
+  <textarea id="code" rows="3" readonly aria-label="Your backup code"></textarea>
+  <div class="row"><button id="copy" class="hot">Copy code</button><button id="save">Save as file</button></div>
+  <h2 style="margin-top:26px">Restore on this device</h2>
+  <textarea id="incode" rows="3" aria-label="Paste a backup code" placeholder="Paste a backup code" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+  <div class="row"><button id="load" class="hot">Restore</button><button id="pick">Choose file</button><button id="bx">Close</button></div>
+  <input id="file" type="file" accept=".txt,text/plain" hidden>
+  <p id="bmsg" role="status" class="dim">Restoring adds to what is already here. Nothing gets removed.</p>
+</dialog>
+<script>
+{
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem('ns_' + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('ns_' + k, JSON.stringify(v)); } catch {} }
+};
+let apiKey = store.get('key', ''), sort = store.get('sort', 'views'), flip = store.get('flip', false), loop = store.get('loop', false);
+let sources = [];                    // {id, type, title, state}
+const videos = new Map();            // id -> video
+const played = new Set(store.get('played', []));
+const shortCache = store.get('shorts', {});
+const pos = store.get('pos', {});      // video id -> seconds, for half-watched videos
+let leaving = false;
+let order = [], current = null, anchor = null, history = [], shown = 100, pendingInput = null;
+let player = null, playerReady = false, wanted = null, skipTimer = 0;
+
+/* ---------- messages ---------- */
+function say(text) { $('msg').textContent = text || ''; $('msg').hidden = !text; }
+
+/* ---------- YouTube Data API ---------- */
+async function api(path, params) {
+  let r;
+  try { r = await fetch('https://www.googleapis.com/youtube/v3/' + path + '?' + new URLSearchParams({ ...params, key: apiKey })); }
+  catch { throw Error('Could not reach YouTube. Check your connection, and that this page is open from a real web address, not a file preview.'); }
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) return j;
+  const why = j.error?.errors?.[0]?.reason || '', text = (j.error?.message || '').replace(/<[^>]+>/g, '');
+  const e = Error(
+    /quota|rateLimit/i.test(why) ? 'Your API key has used up its YouTube quota for now. The daily quota resets at midnight Pacific time.' :
+    /key not valid|key expired/i.test(text) ? 'YouTube says that API key is not valid. Tap API key to fix it.' :
+    text || 'YouTube returned error ' + r.status);
+  e.status = r.status;
+  throw e;
+}
+
+/* ---------- what did they paste? ---------- */
+function parse(raw) {
+  const s = raw.trim();
+  const list = id => {
+    if (/^RD/.test(id)) throw Error('That is an auto-generated YouTube mix, which can’t be loaded. Try a normal playlist.');
+    if (/^(WL|LL)$/.test(id)) throw Error('Watch later and Liked videos are private, so they can’t be loaded.');
+    return { type: 'playlist', id };
+  };
+  if (/^(https?:\/\/)?([\w-]+\.)*(youtube\.com|youtu\.be)\//i.test(s)) {
+    const u = new URL(/^https?:/i.test(s) ? s : 'https://' + s);
+    if (u.searchParams.get('list')) return list(u.searchParams.get('list'));
+    let p = u.pathname.split('/').filter(Boolean);
+    try { p = p.map(decodeURIComponent); } catch {}
+    if (p[0]?.startsWith('@')) return { type: 'handle', id: p[0] };
+    if (p[0] === 'channel' && p[1]) return { type: 'channel', id: p[1] };
+    if (p[0] === 'user' && p[1]) return { type: 'user', id: p[1] };
+    if (p[0] === 'c' && p[1]) return { type: 'name', id: p[1] };
+    if (p.length === 1 && !/^(watch|shorts|live|playlist|feed|results|embed)$/.test(p[0]) && !/youtu\.be$/i.test(u.hostname)) return { type: 'name', id: p[0] };
+    throw Error('That link is a single video. Paste a playlist or channel link instead.');
+  }
+  if (/^UC[\w-]{22}$/.test(s)) return { type: 'channel', id: s };
+  if (/^(PL|UU|FL|OL|RD)[\w-]{14,}$/.test(s)) return list(s);
+  return { type: s.startsWith('@') ? 'handle' : 'name', id: s };
+}
+
+async function resolve(p) {
+  if (p.type === 'playlist') {
+    const r = await api('playlists', { part: 'snippet', id: p.id });
+    if (!r.items?.length) throw Error('Couldn’t find that playlist. It may be private.');
+    return { type: 'playlist', id: p.id, title: r.items[0].snippet.title };
+  }
+  const get = q => api('channels', { part: 'snippet', ...q }).then(r => r.items?.[0]);
+  let c;
+  if (p.type === 'channel') c = await get({ id: p.id });
+  else if (p.type === 'user') c = await get({ forUsername: p.id });
+  else c = await get({ forHandle: '@' + p.id.replace(/^@/, '').replace(/\s+/g, '') });
+  if (!c && p.type === 'name') {
+    const f = (await api('search', { part: 'snippet', type: 'channel', maxResults: 1, q: p.id })).items?.[0];
+    if (f) c = { id: f.id.channelId, snippet: f.snippet };
+  }
+  if (!c) throw Error('Couldn’t find that channel. Try pasting its link.');
+  return { type: 'channel', id: c.id, title: c.snippet.title };
+}
+
+/* ---------- loading videos ---------- */
+const secs = d => { const m = /P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d || '') || []; return (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0); };
+
+async function pull(src, playlistId) {
+  const out = []; let pageToken = '';
+  do {
+    const pg = await api('playlistItems', { part: 'contentDetails', maxResults: 50, playlistId, ...(pageToken && { pageToken }) });
+    const ids = [...new Set((pg.items || []).map(i => i.contentDetails.videoId))];
+    if (ids.length) {
+      const r = await api('videos', { part: 'snippet,contentDetails,statistics,status', id: ids.join(','), maxResults: 50,
+        fields: 'items(id,snippet(title,channelId,channelTitle,publishedAt,liveBroadcastContent),contentDetails/duration,statistics(viewCount,likeCount),status/embeddable)' });
+      for (const v of r.items || []) {
+        if (v.status?.embeddable === false || (v.snippet.liveBroadcastContent || 'none') !== 'none') continue;
+        out.push({ id: v.id, title: v.snippet.title, ch: v.snippet.channelTitle, chId: v.snippet.channelId,
+          date: Date.parse(v.snippet.publishedAt) || 0, views: +(v.statistics?.viewCount ?? -1), likes: +(v.statistics?.likeCount ?? -1),
+          len: secs(v.contentDetails?.duration), rnd: Math.random() });
+      }
+    }
+    if (src.dead) return [];
+    src.state = out.length + ' loaded…'; drawSources();
+    pageToken = pg.nextPageToken || '';
+  } while (pageToken);
+  return out;
+}
+
+/* Each channel has a hidden UUSH playlist of its Shorts. Shorts can't pass 3 minutes, so only those need checking. */
+async function dropShorts(src, list) {
+  const keep = v => !shortCache[v.id];
+  const todo = list.filter(v => {
+    if (v.len > 183) return false;
+    if (/#shorts?\b/i.test(v.title)) { shortCache[v.id] = 1; return false; }
+    return !(v.id in shortCache);
+  });
+  let n = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (todo.length && !src.dead) {
+      const v = todo.pop();
+      try {
+        const r = await api('playlistItems', { part: 'id', playlistId: 'UUSH' + v.chId.slice(2), videoId: v.id });
+        shortCache[v.id] = r.items?.length ? 1 : 0;
+      } catch (e) { if (e.status !== 404) { todo.length = 0; throw e; } shortCache[v.id] = 0; }
+      if (++n % 10 === 0) { src.state = 'checking for Shorts…'; drawSources(); }
+    }
+  }));
+  store.set('shorts', shortCache);
+  return list.filter(keep);
+}
+
+async function load(src) {
+  src.state = 'loading…'; drawSources();
+  let list;
+  if (src.type === 'channel') {
+    try { list = await pull(src, 'UULF' + src.id.slice(2)); }      // the channel's Videos tab, no Shorts
+    catch (e) { if (e.status !== 404) throw e; list = await dropShorts(src, await pull(src, 'UU' + src.id.slice(2))); }
+  } else list = await dropShorts(src, await pull(src, src.id));
+  if (src.dead) return;
+  for (const v of list) {
+    const have = videos.get(v.id);
+    if (have) have.src.add(src.id); else videos.set(v.id, Object.assign(v, { src: new Set([src.id]) }));
+  }
+  src.state = list.length.toLocaleString() + (list.length === 1 ? ' video' : ' videos');
+  anchor = null; resort();
+}
+
+/* Split a paste into separate links, handles or names. Names may contain spaces, so only split on spaces when every piece looks like a link, handle or ID. */
+function split(raw) {
+  return raw.replace(/https?:\/\//gi, '\n$&').split(/[\n,]+/).flatMap(line => {
+    const bits = line.trim().split(/\s+/).filter(Boolean);
+    return bits.every(b => /^@|youtube\.com\/|youtu\.be\/|^(UC|PL|UU|FL|OL)[\w-]{14,}$/i.test(b)) ? bits : [line.trim()];
+  }).filter(Boolean);
+}
+async function addOne(raw) {
+  let src;
+  try {
+    src = await resolve(parse(raw));
+    if (sources.some(s => s.id === src.id)) throw Error(src.title + ' is already in the queue.');
+    sources.push(src);
+    await load(src);
+  } catch (e) {
+    if (src?.dead) return '';
+    sources = sources.filter(s => s !== src); drawSources();
+    return e.message;
+  } finally { saveSources(); }
+  return '';
+}
+async function add(raw) {
+  const items = split(raw);
+  if (!items.length) return;
+  if (!apiKey) { pendingInput = raw; openKey(); return; }
+  say(''); $('link').value = ''; grow();
+  const bad = [];
+  for (let i = 0; i < items.length; i++) {
+    if (items.length > 1) say(`Adding ${i + 1} of ${items.length}…`);
+    const err = await addOne(items[i]);
+    if (err) bad.push(items.length > 1 ? items[i] + ': ' + err : err);
+  }
+  if (!current && order.length) next();       // wait for all of them, so the top video really is the top
+  say(bad.join('\n'));
+}
+function grow() { const t = $('link'); t.style.height = 'auto'; if (t.value) t.style.height = t.scrollHeight + 2 + 'px'; }
+function saveSources() { store.set('sources', sources.map(({ id, type, title }) => ({ id, type, title }))); }
+function removeSource(src) {
+  src.dead = true; sources = sources.filter(s => s !== src);
+  for (const [id, v] of videos) { v.src.delete(src.id); if (!v.src.size) videos.delete(id); }
+  saveSources(); resort();
+}
+
+/* ---------- order ---------- */
+function resort() {
+  const k = sort === 'random' ? 'rnd' : sort, d = flip && sort !== 'random' ? 1 : -1;
+  // hidden counts (-1) always go last
+  order = [...videos.values()].sort((a, b) => (a[k] < 0) - (b[k] < 0) || (a[k] - b[k]) * d);
+  draw();
+}
+function upNext() {
+  const at = anchor ? order.findIndex(v => v.id === anchor) + 1 : 0;
+  for (let i = 0; i < order.length; i++) { const v = order[(at + i) % order.length]; if (v.id !== current?.id && !played.has(v.id)) return v; }
+  return null;
+}
+
+/* ---------- playing ---------- */
+function savePos() {
+  if (leaving || !playerReady || !current || wanted) return;
+  const t = Math.floor(player.getCurrentTime?.() || 0);
+  if (player.getVideoData?.()?.video_id !== current.id || t < 5) return;
+  if (t > current.len - 10) delete pos[current.id]; else pos[current.id] = t;
+  store.set('pos', pos);
+}
+setInterval(savePos, 5000);
+addEventListener('pagehide', savePos);
+document.addEventListener('visibilitychange', () => { if (document.hidden) savePos(); });
+function markPlayed(id) {
+  delete pos[id]; store.set('pos', pos); played.add(id); store.set('played', [...played].slice(-50000)); }
+function play(v, { cue = false, back = false } = {}) {
+  clearTimeout(skipTimer); savePos();
+  if (current && !back && current.id !== v.id) history.push(current);
+  current = v; anchor = v.id; store.set('current', v.id); say('');
+  $('empty').hidden = true;
+  wanted = { id: v.id, cue, at: pos[v.id] || 0 };
+  if (playerReady) go(); else makePlayer();
+  draw();
+}
+function go() { if (wanted) { player[wanted.cue ? 'cueVideoById' : 'loadVideoById']({ videoId: wanted.id, startSeconds: wanted.at }); wanted = null; } }
+function next() {
+  if (current) markPlayed(current.id);
+  let v = upNext();
+  if (!v && loop && order.length) { played.clear(); store.set('played', []); anchor = null; v = upNext() || order[0]; }
+  if (v) play(v); else { draw(); if (order.length) say('That’s the whole queue. Turn on Repeat queue, or clear the watched marks to go again.'); }
+}
+let making = false;
+function makePlayer() {
+  if (making) return; making = true;
+  window.onYouTubeIframeAPIReady = () => {
+    const web = /^https?:/.test(location.protocol);
+    player = new YT.Player('player', {
+      width: '100%', height: '100%',
+      playerVars: { playsinline: 1, rel: 0, ...(web && { origin: location.origin }) },
+      events: {
+        onReady() { playerReady = true; go(); },
+        onStateChange(e) { if (e.data === 0) next(); },
+        onError(e) {
+          if (e.data === 153) return say('YouTube won’t play videos in a page opened as a file. Put this page on a web address and open it there.');
+          const bad = current; say('That video can’t be played here, so it’s being skipped.');
+          skipTimer = setTimeout(() => { if (current === bad) next(); }, 1800);
+        }
+      }
+    });
+  };
+  const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api';
+  s.onerror = () => { making = false; say('The YouTube player couldn’t load. An ad blocker or file preview may be blocking it.'); };
+  document.head.append(s);
+}
+
+/* ---------- drawing ---------- */
+const short = n => n < 0 ? 'hidden' : Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+const clock = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+const day = t => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+const stats = v => `${short(v.views)} views · ${short(v.likes)} likes · ${day(v.date)}`;
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+function drawSources() {
+  $('sources').replaceChildren(...sources.map(s => {
+    const li = el('li'), t = el('span', '', s.title), b = el('button', '', '×');
+    t.title = s.title; b.setAttribute('aria-label', 'Remove ' + s.title); b.onclick = () => removeSource(s);
+    li.append(t, el('span', 'dim', s.state || ''), b); return li;
+  }));
+}
+function draw() {
+  drawSources();
+  $('now').textContent = current?.title || ''; $('meta').textContent = current ? current.ch + ' · ' + stats(current) : '';
+  $('sort').value = sort;
+  $('dir').textContent = sort === 'random' ? 'Shuffle again' : sort === 'date' ? (flip ? 'Oldest first' : 'Newest first') : (flip ? 'Lowest first' : 'Highest first');
+  $('loop').setAttribute('aria-pressed', loop);
+  $('prev').disabled = !history.length; $('next').disabled = !order.length;
+  const q = $('find').value.trim().toLowerCase();
+  const list = q ? order.filter(v => (v.title + ' ' + v.ch).toLowerCase().includes(q)) : order;
+  const up = upNext();
+  const left = order.filter(v => !played.has(v.id)).length;
+  $('count').textContent = !order.length ? '' : q ? list.length.toLocaleString() + ' found' : `${left.toLocaleString()} of ${order.length.toLocaleString()} left to watch`;
+  $('queue').replaceChildren(...list.slice(0, shown).map(v => {
+    const li = el('li', (v.id === current?.id ? 'on ' : '') + (played.has(v.id) ? 'done' : '')), b = el('button');
+    const th = el('div', 'th'), img = el('img'); img.loading = 'lazy'; img.alt = ''; img.src = `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`;
+    th.append(img, el('i', '', clock(v.len)));
+    const tx = el('div'), state = v.id === current?.id ? 'Now playing · ' : v === up ? 'Up next · ' : played.has(v.id) ? 'Watched · ' : pos[v.id] ? `Stopped at ${clock(pos[v.id])} · ` : '';
+    tx.append(el('div', 't', v.title), el('div', 'dim', state + v.ch), el('div', 'dim', stats(v)));
+    b.append(th, tx); b.onclick = () => { play(v); if (innerWidth <= 900) $('screen').scrollIntoView(); };
+    li.append(b); return li;
+  }));
+  $('more').hidden = list.length <= shown;
+  $('unwatch').hidden = !order.some(v => played.has(v.id));
+}
+
+/* ---------- controls ---------- */
+function openKey() { $('keyin').value = apiKey; $('dlg').showModal(); }
+$('key').onclick = openKey;
+$('keyx').onclick = () => $('dlg').close();
+$('dlg').addEventListener('close', () => { pendingInput = null; });
+$('keyform').onsubmit = e => {
+  e.preventDefault(); apiKey = $('keyin').value.trim(); store.set('key', apiKey);
+  const p = pendingInput; $('dlg').close(); say('');
+  if (apiKey && p) add(p); else if (apiKey && !sources.length) restore();
+};
+$('add').onsubmit = e => { e.preventDefault(); add($('link').value); };
+$('link').oninput = grow;
+$('link').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); add($('link').value); } };
+$('sort').onchange = e => { sort = e.target.value; flip = false; store.set('sort', sort); store.set('flip', flip); if (sort === 'random') shuffle(); reorder(); };
+$('dir').onclick = () => { if (sort === 'random') shuffle(); else { flip = !flip; store.set('flip', flip); } reorder(); };
+function shuffle() { for (const v of videos.values()) v.rnd = Math.random(); }
+function reorder() { anchor = null; shown = 100; resort(); $('list').scrollTop = 0; }
+$('find').oninput = () => { shown = 100; draw(); };
+$('more').onclick = () => { shown += 200; draw(); };
+$('next').onclick = next;
+$('prev').onclick = () => { const v = history.pop(); if (v) play(v, { back: true }); };
+$('loop').onclick = () => { loop = !loop; store.set('loop', loop); draw(); };
+$('unwatch').onclick = () => { played.clear(); store.set('played', []); anchor = null; draw(); };
+
+/* ---------- backup code: NS1.<settings as base64url>.<11-character video ids> ---------- */
+const ID = /^[\w-]{11}$/;
+function makeCode() {
+  savePos();
+  const list = sources.length ? sources : store.get('sources', []);
+  const data = { sources: list.map(({ id, type, title }) => ({ id, type, title })), sort, flip, loop, current: store.get('current', ''), pos };
+  let bin = ''; for (const b of new TextEncoder().encode(JSON.stringify(data))) bin += String.fromCharCode(b);
+  return 'NS1.' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '') + '.' + [...played].filter(i => ID.test(i)).join('');
+}
+function useCode(text) {
+  let d, ids;
+  try {
+    const m = /^NS1\.([\w-]+)\.([\w-]*)$/.exec(text.replace(/\s+/g, ''));
+    if (m[2].length % 11) throw 0;
+    d = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
+    ids = m[2].match(/.{11}/g) || [];
+    if (!Array.isArray(d.sources)) throw 0;
+  } catch { $('bmsg').textContent = 'That code isn’t complete. Copy the whole thing and try again.'; return; }
+  const all = sources.length ? sources.map(({ id, type, title }) => ({ id, type, title })) : store.get('sources', []);
+  for (const s of d.sources) if (/^[\w-]{10,80}$/.test(s?.id) && /^(channel|playlist)$/.test(s.type) && !all.some(x => x.id === s.id)) all.push({ id: s.id, type: s.type, title: String(s.title) });
+  for (const i of ids) played.add(i);
+  for (const [i, t] of Object.entries(d.pos || {})) if (ID.test(i) && t > 0) pos[i] = Math.floor(t);
+  leaving = true;
+  try {
+    const put = (k, v) => localStorage.setItem('ns_' + k, JSON.stringify(v));
+    put('sources', all); put('played', [...played]); put('pos', pos);
+    put('sort', ['views', 'likes', 'date', 'random'].includes(d.sort) ? d.sort : 'views'); put('flip', !!d.flip); put('loop', !!d.loop);
+    if (ID.test(d.current)) put('current', d.current);
+  } catch { leaving = false; $('bmsg').textContent = 'This browser won’t let the page save anything. Turn off private browsing and try again.'; return; }
+  location.reload();
+}
+$('bak').onclick = () => { $('code').value = makeCode(); $('bdlg').showModal(); };
+$('bx').onclick = () => $('bdlg').close();
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('code').value); $('bmsg').textContent = 'Copied. Paste it somewhere safe, like your notes.'; }
+  catch { $('code').select(); $('bmsg').textContent = 'Couldn’t copy by itself. The code is selected, so copy it by hand.'; }
+};
+$('save').onclick = () => {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([$('code').value], { type: 'text/plain' }));
+  a.download = 'no-shorts-backup.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+$('load').onclick = () => useCode($('incode').value);
+$('pick').onclick = () => $('file').click();
+$('file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) useCode(await f.text()); };
+
+/* ---------- bring back last time's queue with fresh numbers ---------- */
+async function restore() {
+  const saved = store.get('sources', []);
+  if (!saved.length) return;
+  if (!apiKey) { say('Your queue is saved here. Tap API key and add your key to load it.'); return; }
+  sources = saved.map(s => ({ ...s })); drawSources();
+  for (const s of [...sources]) {
+    if (s.dead) continue;
+    try { await load(s); } catch (e) { s.state = 'couldn’t load'; drawSources(); say(e.message); }
+  }
+  if (current) return;
+  const v = videos.get(store.get('current', '')) || upNext();
+  if (v) { play(v, { cue: true }); if (played.has(v.id)) anchor = null; }
+}
+draw();
+if (!/^https?:/.test(location.protocol)) say('This page is open as a file, and YouTube blocks playback there. Put it on a web address and open it from that link.');
+restore();
+}
+</script>
+</body>
+</html>
